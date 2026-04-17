@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InmoPro - Versión Híbrida Inteligente</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Styles -->
+    <style>
+        :root {
+            --primary: #00f2fe; --primary-alt: #4facfe; --accent: #2ecc71; --warning: #f1c40f; --danger: #e74c3c;
+            --bg-dark: #0f172a; --bg-light: #1e293b; --glass-bg: rgba(30, 41, 59, 0.7); --glass-border: rgba(255, 255, 255, 0.1);
+            --text-main: #f8fafc; --text-muted: #94a3b8; --radius: 16px; --shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37); --transition: all 0.3s ease;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Outfit', sans-serif; }
+        body { background: radial-gradient(circle at top right, #1e293b, #0f172a); background-attachment: fixed; color: var(--text-main); min-height: 100vh; overflow-x: hidden; }
+        .glass { background: var(--glass-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius); box-shadow: var(--shadow); }
+        .glass-card { padding: 2rem; margin: 1rem; transition: var(--transition); }
+        .btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.75rem 1.5rem; border-radius: 12px; border: none; cursor: pointer; font-weight: 600; transition: var(--transition); gap: 0.5rem; text-decoration: none; font-size: 0.95rem; }
+        .btn-primary { background: linear-gradient(135deg, var(--primary-alt), var(--primary)); color: #000; }
+        .btn-accent { background: linear-gradient(135deg, #2ecc71, #27ae60); color: white; }
+        .btn-outline { background: transparent; border: 1px solid var(--glass-border); color: var(--text-main); font-size: 0.85rem; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 1rem; }
+        header { padding: 1.5rem 0; display: flex; justify-content: space-between; align-items: center; }
+        .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; }
+        .stat-card { text-align: center; }
+        .stat-card .value { font-size: 2.2rem; font-weight: 700; color: var(--primary); }
+        .badge { padding: 4px 10px; border-radius: 20px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+        .badge.disponible { background: rgba(46, 204, 113, 0.2); color: #2ecc71; border: 1px solid #2ecc71; }
+        .badge.vendido { background: rgba(231, 76, 60, 0.2); color: #e74c3c; border: 1px solid #e74c3c; }
+        input, select { width: 100%; padding: 0.85rem 1rem; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border); border-radius: 10px; color: white; outline: none; margin-bottom: 1rem; }
+        .card-clickable { cursor: pointer; transition: transform 0.2s; }
+        .card-clickable:hover { transform: scale(1.02); border-color: var(--primary); }
+        #toast { position: fixed; top: 20px; right: 20px; padding: 1rem 2rem; border-radius: 10px; color: white; transform: translateX(200%); transition: transform 0.3s ease; z-index: 1000; }
+        #toast.show { transform: translateX(0); }
+        .status-pill { font-size: 0.65rem; padding: 2px 8px; border-radius: 10px; background: rgba(255,255,255,0.05); }
+        .status-online { color: var(--accent); }
+        .status-offline { color: var(--warning); }
+    </style>
+    <!-- Supabase JS -->
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <div id="toast" class="glass"></div>
+    <div id="app">
+        <div id="view-container">
+            <!-- La aplicación ahora inicia instantáneamente -->
+        </div>
+    </div>
+
+    <!-- Data local (data.js) cargada siempre como base -->
+    <script src="data.js"></script>
+
+    <script>
+        // --- CONFIGURACIÓN HÍBRIDA ---
+        const SB_URL = 'https://cjizqtsbwyhvoxijykgz.supabase.co'; 
+        const SB_KEY = 'sb_publishable_0MKzJV_30nX3usZWBSe6ng_WX-1N5pt'; 
+
+        const supabase = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
+
+        const state = { 
+            user: null, view: 'login', inventory: [], selectedItem: null,
+            isAdmin: false, stats: { total: 0, sold: 0, value: 0 },
+            isCloud: false
+        };
+
+        const demoUsers = [
+            { email: 'admin@inmo.com', pass: 'admin123', role: 'admin', name: 'Admin (Local)' },
+            { email: 'vendedor@inmo.com', pass: 'vende123', role: 'seller', name: 'Vendedor (Local)' }
+        ];
+
+        function showMessage(msg, type = 'accent') {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.backgroundColor = type === 'accent' ? 'var(--accent)' : 'var(--danger)';
+            t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3000);
+        }
+
+        // --- INICIALIZACIÓN INSTANTÁNEA ---
+        function initApp() {
+            // 1. Cargar datos locales de inmediato
+            state.inventory = typeof INMUEBLES_DATA !== 'undefined' ? INMUEBLES_DATA : [];
+            const savedSales = JSON.parse(localStorage.getItem('local_sales') || '[]');
+            
+            // Mezclar con estados locales
+            state.inventory = state.inventory.map(i => {
+                const isSold = savedSales.some(s => s.ref == (i.referencia || i.Referencia));
+                return { ...i, estado: isSold ? 'vendido' : (i.estado || 'disponible') };
+            });
+
+            updateStats();
+            navigateTo('login'); // Mostrar Login al instante
+
+            // 2. Intentar conectar a la nube en segundo plano
+            backgroundSync();
+        }
+
+        async function backgroundSync() {
+            if (!supabase) return;
+            try {
+                // Verificar si hay sesión de Supabase
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session) {
+                    state.user = session.user;
+                    state.isAdmin = session.user.email === 'admin@inmo.com';
+                }
+
+                // Intentar traer datos de la nube
+                const { data, error } = await supabase.from('inmuebles').select('*').limit(100);
+                if (!error && data) {
+                    state.isCloud = true;
+                    // Fusionar: Nube manda sobre local si el ID coincide
+                    state.inventory = data;
+                    updateStats();
+                    if (state.view === 'inventory') renderInventory(document.getElementById('view-container'));
+                    console.log("Cloud Sync: Online");
+                }
+            } catch (err) {
+                console.warn("Cloud Sync: Fallido (Modo Local activo)");
+            }
+        }
+
+        function updateStats() {
+            state.stats.total = state.inventory.length;
+            state.stats.sold = state.inventory.filter(i => (i.estado === 'vendido')).length;
+            state.stats.value = state.inventory.reduce((acc, i) => acc + (parseInt(i.precio_venta || i['Precio Venta'] || 0)), 0);
+        }
+
+        // --- NAVEGACIÓN ---
+        function navigateTo(view, data = null) {
+            state.view = view;
+            if (data) state.selectedItem = data;
+            const container = document.getElementById('view-container');
+            container.innerHTML = '';
+
+            if (view === 'login') renderLogin(container);
+            else if (view === 'dashboard') renderDashboard(container);
+            else if (view === 'inventory') renderInventory(container);
+            else if (view === 'details') renderDetails(container, state.selectedItem);
+            else if (view === 'migration') renderMigration(container);
+            
+            if (window.lucide) lucide.createIcons();
+            window.scrollTo(0,0);
+        }
+
+        function renderLogin(container) {
+            container.innerHTML = `
+                <div class="container" style="display:flex; justify-content:center; align-items:center; min-height:80vh;">
+                    <div class="glass glass-card animate-in" style="width:100%; max-width:400px; text-align:center;">
+                        <h2 style="margin-bottom:1.5rem;">InmoPro Pro</h2>
+                        <form id="login-form">
+                            <input type="email" id="l-email" placeholder="Email" required value="admin@inmo.com">
+                            <input type="password" id="l-pass" placeholder="Contraseña" required value="admin123">
+                            <button type="submit" id="btn-login" class="btn btn-primary" style="width:100%;">Ingresar</button>
+                        </form>
+                        <p style="font-size:0.75rem; color:var(--text-muted); margin-top:1rem;">
+                            Estado: <span class="status-pill ${state.isCloud ? 'status-online' : 'status-offline'}">${state.isCloud ? 'CONECTADO A LA NUBE' : 'TRABAJANDO EN LOCAL'}</span>
+                        </p>
+                    </div>
+                </div>
+            `;
+            document.getElementById('login-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const email = document.getElementById('l-email').value;
+                const pass = document.getElementById('l-pass').value;
+
+                // 1. Intentar Cloud Auth
+                if (state.isCloud) {
+                    const { error } = await supabase.auth.signInWithPassword({ email, password: pass });
+                    if (!error) return; // onAuthStateChange se encarga
+                }
+
+                // 2. Fallback a Demo Auth
+                const u = demoUsers.find(x => x.email === email && x.pass === pass);
+                if (u) {
+                    state.user = u;
+                    state.isAdmin = u.role === 'admin';
+                    navigateTo('dashboard');
+                } else {
+                    showMessage("Credenciales incorrectas", "danger");
+                }
+            };
+        }
+
+        function renderDashboard(container) {
+            container.innerHTML = `
+                <div class="container animate-in">
+                    <header>
+                        <div>
+                            <h1>InmoPro Panel</h1>
+                            <p style="color:var(--text-muted)">Hola, ${state.user.name} 
+                                <span class="status-pill ${state.isCloud ? 'status-online' : 'status-offline'}">${state.isCloud ? 'Cloud' : 'Modo Offline'}</span>
+                            </p>
+                        </div>
+                        <button onclick="location.reload()" class="btn btn-outline" style="width:auto;">Cerrar</button>
+                    </header>
+                    <div class="dashboard-grid">
+                        <div class="glass glass-card stat-card"><p>Inmuebles</p><div class="value">${state.stats.total}</div></div>
+                        <div class="glass glass-card stat-card"><p>Cerrados</p><div class="value">${state.stats.sold}</div></div>
+                    </div>
+                    <div style="margin-top:2rem; display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:1.5rem;">
+                        <button class="btn btn-primary" style="height:100px; font-size:1.1rem;" onclick="navigateTo('inventory')"><i data-lucide="layout-grid"></i> Ir al Inventario</button>
+                        ${state.isAdmin ? `<button class="btn btn-accent" style="height:100px;" onclick="navigateTo('migration')"><i data-lucide="database"></i> Sincronización Massiva</button>` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderInventory(container) {
+            container.innerHTML = `
+                <div class="container animate-in">
+                    <div style="display:flex; align-items:center; gap:1rem; margin-bottom:2rem;">
+                        <button onclick="navigateTo('dashboard')" class="btn btn-outline" style="width:auto; padding:0.5rem;"><i data-lucide="chevron-left"></i></button>
+                        <h1>Catálogo ${state.isCloud ? 'Cloud' : 'Local'}</h1>
+                    </div>
+                    <div id="inv-grid" class="dashboard-grid"></div>
+                </div>
+            `;
+            const grid = document.getElementById('inv-grid');
+            grid.innerHTML = state.inventory.slice(0, 32).map(i => {
+                const ref = i.referencia || i.Referencia;
+                const precio = i.precio_venta || i['Precio Venta'];
+                const tipo = i.tipo || i.Tipo;
+                const prov = i.provincia || i.Provincia;
+                return `
+                    <div class="glass glass-card card-clickable animate-in" onclick="window.goDetails('${ref}')">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span class="badge ${i.estado}">REF: ${ref}</span>
+                            <b style="color:var(--primary)">$${parseInt(precio).toLocaleString()}</b>
+                        </div>
+                        <p style="margin-top:1rem; font-weight:700;">${tipo} en ${prov}</p>
+                    </div>
+                `;
+            }).join('');
+            window.goDetails = (ref) => navigateTo('details', state.inventory.find(i => (i.referencia || i.Referencia) == ref));
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function renderDetails(container, i) {
+            const ref = i.referencia || i.Referencia;
+            const precio = i.precio_venta || i['Precio Venta'];
+            const tipo = i.tipo || i.Tipo;
+            const prov = i.provincia || i.Provincia;
+
+            container.innerHTML = `
+                <div class="container animate-in">
+                    <button onclick="navigateTo('inventory')" class="btn btn-outline" style="margin-bottom:2rem; width:auto;"><i data-lucide="chevron-left"></i></button>
+                    <div class="glass glass-card" style="max-width:800px; margin:0 auto;">
+                        <h1 style="color:var(--primary);">$${parseInt(precio).toLocaleString()}</h1>
+                        <p style="font-size:1.5rem; margin-bottom:2rem;">${tipo} en ${prov}</p>
+                        <button class="btn btn-accent" style="width:100%; height:60px;" onclick="window.sell('${ref}')" ${i.estado === 'vendido' ? 'disabled' : ''}>
+                            ${i.estado === 'vendido' ? 'Vendido' : 'Registrar Venta'}
+                        </button>
+                    </div>
+                </div>
+            `;
+            window.sell = async (ref) => {
+                // 1. Guardar local
+                const localSales = JSON.parse(localStorage.getItem('local_sales') || '[]');
+                localSales.push({ ref, date: new Date().toISOString() });
+                localStorage.setItem('local_sales', JSON.stringify(localSales));
+
+                // 2. Intentar guardar en nube
+                if (state.isCloud) {
+                    await supabase.from('inmuebles').update({ estado: 'vendido' }).eq('referencia', ref);
+                }
+
+                showMessage("Venta registrada con éxito");
+                initApp();
+            };
+        }
+
+        async function renderMigration(container) {
+            container.innerHTML = `<div class="container animate-in" style="text-align:center;"><h1>Sincronización Cloud</h1><p>Subiendo datos a Supabase...</p><button class="btn btn-accent" id="b-mig">Iniciar</button></div>`;
+            document.getElementById('b-mig').onclick = async () => {
+                if (!state.isCloud) { showMessage("No hay conexión con Supabase", "danger"); return; }
+                const b = document.getElementById('b-mig'); b.disabled = true;
+                for (const item of INMUEBLES_DATA) {
+                    await supabase.from('inmuebles').upsert({
+                        referencia: item.Referencia, tipo: item.Tipo, provincia: item.Provincia,
+                        precio_venta: parseInt(item['Precio Venta']), estado: 'disponible'
+                    });
+                }
+                showMessage("Sincronización terminada");
+                navigateTo('dashboard');
+            };
+        }
+
+        initApp();
+    </script>
+</body>
+</html>
